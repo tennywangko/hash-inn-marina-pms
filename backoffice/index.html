@@ -263,6 +263,40 @@ async function login(){
   if(error){ S.loginError = /fetch|network/i.test(error.message||'') ? t('conn') : (S.lang==='id'?'Password salah atau email tidak terdaftar.':'Wrong password or unknown email.'); render(); return; }
   S.loginError=''; boot();
 }
+/* Change password: same rules as the PMS (the account and password are shared with the PMS). */
+function openChangePassword(){
+  const id=S.lang==='id'; let bg=document.getElementById('pwBg'); if(bg) bg.remove();
+  bg=document.createElement('div'); bg.id='pwBg'; bg.className='modal-bg'; document.body.appendChild(bg);
+  bg.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="pwTitle"><h3 id="pwTitle">${id?'Ganti password':'Change password'}</h3>
+    <div class="small muted" style="margin-bottom:4px">${id?'Password ini juga dipakai untuk masuk ke PMS hotel.':'This password is also used to log in to the hotel PMS.'}</div>
+    <label class="f" for="cpwCurrent">${id?'Password sekarang':'Current password'}</label><input type="password" id="cpwCurrent" autocomplete="current-password">
+    <label class="f" for="cpwNew">${id?'Password baru (minimal 12 karakter)':'New password (at least 12 characters)'}</label><input type="password" id="cpwNew" autocomplete="new-password">
+    <label class="f" for="cpwRepeat">${id?'Ulangi password baru':'Repeat new password'}</label><input type="password" id="cpwRepeat" autocomplete="new-password">
+    <div class="banner" id="cpwMsg" role="alert" style="display:none;margin-top:10px"></div>
+    <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" onclick="closeChangePassword()">${t('cancel')}</button><button class="btn primary" id="cpwSave" onclick="doChangePassword()">${id?'Simpan password':'Save password'}</button></div></div>`;
+  bg.onkeydown=e=>{ if(e.key==='Escape') closeChangePassword(); if(e.key==='Enter'){ e.preventDefault(); doChangePassword(); } };
+  setTimeout(()=>document.getElementById('cpwCurrent').focus(),30);
+}
+function closeChangePassword(){ const bg=document.getElementById('pwBg'); if(bg) bg.remove(); }
+async function doChangePassword(){
+  const id=S.lang==='id', cur=document.getElementById('cpwCurrent').value, nw=document.getElementById('cpwNew').value, rep=document.getElementById('cpwRepeat').value;
+  const msg=document.getElementById('cpwMsg'), btn=document.getElementById('cpwSave');
+  const bad=txt=>{ msg.textContent=txt; msg.style.display=''; btn.disabled=false; };
+  if(nw.length<12) return bad(id?'Password baru minimal 12 karakter.':'The new password must be at least 12 characters.');
+  if(nw!==rep) return bad(id?'Kedua password baru tidak sama.':'The two new passwords do not match.');
+  if(nw===cur) return bad(id?'Password baru harus berbeda dari yang sekarang.':'The new password must be different from the current one.');
+  btn.disabled=true;
+  try{
+    const { data:{ session } } = await sb.auth.getSession();
+    if(!session){ closeChangePassword(); toast(t('expired'), true); return; }
+    // check the current password again so nobody can change it from an unattended screen
+    const { error:chk } = await sb.auth.signInWithPassword({ email:session.user.email, password:cur });
+    if(chk) return bad(/fetch|network/i.test(chk.message||'') ? t('conn') : (id?'Password sekarang salah.':'The current password is not correct.'));
+    const { error } = await sb.auth.updateUser({ password:nw });
+    if(error) return bad((id?'Gagal mengganti password: ':'Could not change the password: ')+error.message);
+    closeChangePassword(); toast(id?'Password berhasil diganti. Pakai password baru saat masuk berikutnya (juga di PMS).':'Password changed. Use the new password next time (also in the PMS).');
+  }catch(e){ bad(t('conn')); }
+}
 async function doLogout(silent){ const tk=S.token; S.token=null; S.user=null; S.boot=null; S.form=null; S.pnl=null; S.cash=null; S.list=null; S.home=null; S.ledger=null; S.photo=null; S.photoPath=null; S.pr=null; S.prLines=null; S.prDirty=false; S.gl=null; S.juForm=null; S.st=null; S.stForm=null; sessionStorage.removeItem('bo_token');
   if(tk && !silent){ try{ await call('bo_logout', { p_token:tk }); }catch(e){} }
   try{ await sb.auth.signOut({ scope:'local' }); }catch(e){} render(); }
@@ -274,7 +308,7 @@ function render(){
   if(!S.user){ app.innerHTML=renderLogin(); const f=document.getElementById(S.loginPick?'lPass':'lEmail'); if(f) setTimeout(()=>f.focus(),30); return; }
   const tabs=['home','entry','list','ledger','cash','report','payroll','stock','gl'].concat(S.user.role==='owner'?['settings']:[]);
   app.innerHTML=`<header><div class="brand"><div class="brand-mark">BO</div><div><h1>Back Office</h1><span>Hash Inn Marina</span></div></div>
-    <div class="hdr-right"><span class="hide-m">${esc(S.user.name)} · ${S.user.role}</span><button onclick="toggleLang()">${t('language')}</button><button onclick="doLogout()">${t('logout')}</button></div></header>
+    <div class="hdr-right"><span class="hide-m">${esc(S.user.name)} · ${S.user.role}</span><button onclick="toggleLang()">${t('language')}</button><button onclick="openChangePassword()">${S.lang==='id'?'Ganti password':'Change password'}</button><button onclick="doLogout()">${t('logout')}</button></div></header>
   <nav>${tabs.map(k=>`<button class="${S.tab===k?'active':''}" onclick="go('${k}')">${t(k)}</button>`).join('')}</nav>
   <main>${({home:vHome,entry:vEntry,list:vList,ledger:vLedger,cash:vCash,report:vReport,settings:vSettings,payroll:vPayroll,gl:vGL,stock:vStock}[S.tab])()}</main>`;
 }
