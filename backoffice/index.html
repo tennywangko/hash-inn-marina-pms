@@ -192,34 +192,32 @@ const DEPTS = ['hotel','resto','bar','bakery','umum'];
 function toast(m, err){ const d=document.createElement('div'); d.className='toast'+(err?' err':''); d.textContent=m; document.body.appendChild(d); setTimeout(()=>d.remove(), err?5000:2000); }
 function fail(e){ console.error(e); const m=(e&&e.message)||''; if(/SESSION_EXPIRED/.test(m)){ toast(t('expired'), true); doLogout(true); return; } toast(m && !/fetch|network/i.test(m) ? m : t('conn'), true); }
 
-/* The database only accepts real staff accounts (the same accounts used for the PMS).
-   A device signs in once with one of them; people then log in to the back office with their name + PIN. */
-async function ensureAuth(){
-  const { data:{ session } } = await sb.auth.getSession();
-  if(session && session.user && session.user.is_anonymous){ await sb.auth.signOut({ scope:'local' }); return false; }
-  return !!session;
+/* Login works like the PMS: each person signs in with their own staff account (email + password).
+   The device remembers who has logged in, so next time they just tap their name and type the password. */
+const KNOWN_KEY='bo_knownUsers';
+function knownUsers(){ try{ const l=JSON.parse(localStorage.getItem(KNOWN_KEY)||'[]'); return Array.isArray(l)?l:[]; }catch(e){ return []; } }
+function setKnown(l){ try{ localStorage.setItem(KNOWN_KEY, JSON.stringify(l)); }catch(e){} }
+function rememberUser(name, email){ if(!email) return; const l=knownUsers().filter(u=>u.email.toLowerCase()!==email.toLowerCase()); l.push({ name, email }); l.sort((a,b)=>a.name.localeCompare(b.name)); setKnown(l); }
+function forgetUser(i){ const l=knownUsers(), u=l[i]; if(!u) return; if(!confirm(S.lang==='id'?`Hapus ${u.name} dari perangkat ini? Bisa masuk lagi dengan email kapan saja.`:`Remove ${u.name} from this device? They can sign in with email again any time.`)) return; l.splice(i,1); setKnown(l); S.loginPick=null; render(); }
+function pickUser(i){ S.loginPick = i<0 ? null : (knownUsers()[i]||null); S.loginError=''; render(); }
+function setLoginMode(m){ S.loginMode=m; S.loginPick=null; S.loginError=''; render(); }
+function renderLogin(){
+  const known=knownUsers(), showNames=known.length && S.loginMode!=='email', id=S.lang==='id';
+  const link='display:block;width:100%;background:none;border:none;color:var(--navy,#0B2A4A);text-decoration:underline;font-size:12.5px;margin-top:12px;cursor:pointer';
+  const pass=`<label class="f" for="lPass">Password</label><input id="lPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">`;
+  const err=S.loginError?`<div class="pill red" style="margin-top:10px;white-space:normal">${esc(S.loginError)}</div>`:'';
+  const btn=`<button class="btn primary" style="width:100%;margin-top:14px" id="lGo" onclick="login()">${t('login')}</button>`;
+  let form;
+  if(showNames && S.loginPick){
+    form=`<div style="font-size:13px;margin-bottom:10px">${id?'Masuk sebagai':'Signing in as'} <b>${esc(S.loginPick.name)}</b></div>${pass}${err}${btn}<button style="${link}" onclick="pickUser(-1)">${id?'Bukan Anda? Pilih nama lain':'Not you? Choose another name'}</button>`;
+  } else if(showNames){
+    form=`<div style="font-size:13px;margin-bottom:10px">${id?'Siapa yang masuk?':'Who is signing in?'}</div><div style="display:flex;flex-direction:column;gap:8px">${known.map((u,i)=>`<div style="display:flex;gap:6px"><button class="btn" style="flex:1;justify-content:flex-start" onclick="pickUser(${i})">${esc(u.name)}</button><button class="btn sm" title="${id?'Hapus dari perangkat ini':'Remove from this device'}" aria-label="${id?'Hapus':'Remove'} ${esc(u.name)}" onclick="forgetUser(${i})">✕</button></div>`).join('')}</div>${err}<button style="${link}" onclick="setLoginMode('email')">${id?'Pertama kali di perangkat ini? Masuk dengan email':'First time on this device? Sign in with email'}</button>`;
+  } else {
+    form=`<label class="f" for="lEmail">Email</label><input id="lEmail" type="email" autocomplete="username" value="${esc(S.loginEmail||'')}">${pass}${err}${btn}${known.length?`<button style="${link}" onclick="setLoginMode('names')">${id?'Kembali ke daftar nama':'Back to names'}</button>`:''}`;
+  }
+  return `<div class="login card"><div class="brand" style="margin-bottom:14px"><div class="brand-mark">BO</div><div><h2 style="margin:0">Back Office</h2><span class="muted small">Hash Inn Marina</span></div></div>${form}
+    <div class="row" style="justify-content:center;margin-top:12px"><button class="btn sm" onclick="toggleLang()">${t('language')}</button></div></div>`;
 }
-function renderDeviceLogin(err, typed){
-  const last = typed || ls('devEmail','') || '';
-  document.getElementById('app').innerHTML = `<div class="login card">
-    <h2 style="margin:0 0 4px">Hash Inn Marina — Back Office</h2>
-    <div class="muted small" style="margin-bottom:12px">Masuk dengan akun staf (email & password yang sama dengan PMS). Cukup sekali di setiap perangkat.<br>Sign in with a staff account (same email & password as the PMS). Once per device.</div>
-    ${err?`<div class="banner" style="margin-bottom:10px">${esc(err)}</div>`:''}
-    <label class="f" for="dEmail">Email</label><input id="dEmail" type="email" autocomplete="username" value="${esc(last)}">
-    <label class="f" for="dPass" style="margin-top:8px">Password</label><input id="dPass" type="password" autocomplete="current-password">
-    <button class="btn primary" style="width:100%;margin-top:14px" id="dGo" onclick="deviceLogin()">Masuk / Sign in</button></div>`;
-  const p=document.getElementById('dPass'); p.onkeydown=e=>{ if(e.key==='Enter') deviceLogin(); };
-  setTimeout(()=>document.getElementById(last?'dPass':'dEmail').focus(),30);
-}
-async function deviceLogin(){
-  const email=document.getElementById('dEmail').value.trim(), password=document.getElementById('dPass').value;
-  if(!email||!password) return;
-  document.getElementById('dGo').disabled=true;
-  const { error } = await sb.auth.signInWithPassword({ email, password });
-  if(error){ renderDeviceLogin(/fetch|network/i.test(error.message||'') ? T.conn[0]+' / '+T.conn[1] : 'Email atau password salah. / Wrong email or password.', email); return; }
-  lsSet('devEmail', email); boot();
-}
-async function deviceLogout(){ await doLogout(); await sb.auth.signOut({ scope:'local' }); renderDeviceLogin(); }
 async function call(fn, args){ const { data, error } = await sb.rpc(fn, args||{}); if(error) throw error; return data; }
 const api = (fn, args) => call(fn, Object.assign({ p_token:S.token }, args||{}));
 
@@ -244,35 +242,36 @@ function closeModal(v){ const m=S.modal; S.modal=null; renderModal(); if(m) m.re
 async function boot(){
   document.getElementById('app').innerHTML='<div class="login card muted">Loading…</div>';
   try{
-    if(!(await ensureAuth())){ renderDeviceLogin(); return; }
-    if(S.token){ try{ S.boot = await api('bo_bootstrap'); S.user=S.boot.user; }catch(e){ S.token=null; sessionStorage.removeItem('bo_token'); } }
-    if(!S.user) S.names = await call('bo_user_list');
+    const { data:{ session } } = await sb.auth.getSession();
+    if(session && session.user && session.user.is_anonymous){ await sb.auth.signOut({ scope:'local' }); }
+    else if(session){
+      if(S.token){ try{ S.boot = await api('bo_bootstrap'); S.user=S.boot.user; }catch(e){ S.token=null; sessionStorage.removeItem('bo_token'); } }
+      if(!S.user){
+        const r = await call('bo_login_account');
+        if(r && r.token){ S.token=r.token; sessionStorage.setItem('bo_token', r.token); rememberUser(r.name, session.user.email); S.boot = await api('bo_bootstrap'); S.user=S.boot.user; S.loginError=''; S.loginPick=null; S.loginMode=null; }
+        else { await sb.auth.signOut({ scope:'local' }); S.loginError = S.lang==='id' ? 'Akun ini belum punya akses Back Office. Hubungi pemilik.' : 'This account has no Back Office access. Please contact the owner.'; }
+      }
+    }
     render(); if(S.user) go('home');
   }catch(e){ console.error(e); document.getElementById('app').innerHTML=`<div class="login card"><div class="banner">${T.conn[0]} / ${T.conn[1]}</div><button class="btn primary" onclick="boot()">Retry</button></div>`; }
 }
 async function login(){
-  const name=document.getElementById('lName').value, pin=document.getElementById('lPin').value; lsSet('lastName', name);
-  try{
-    const r = await call('bo_login', { p_name:name, p_pin:pin });
-    if(r.error){ S.loginError = r.error==='LOCKED'?t('locked'):t('wrong_pin'); render(); return; }
-    S.token=r.token; sessionStorage.setItem('bo_token', r.token); S.loginError='';
-    S.boot = await api('bo_bootstrap'); S.user=S.boot.user; go('home');
-  }catch(e){ fail(e); }
+  const emailEl=document.getElementById('lEmail'), email=emailEl?emailEl.value.trim():(S.loginPick?S.loginPick.email:''), password=document.getElementById('lPass').value;
+  if(!email||!password) return;
+  S.loginEmail=email; const b=document.getElementById('lGo'); if(b) b.disabled=true;
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if(error){ S.loginError = /fetch|network/i.test(error.message||'') ? t('conn') : (S.lang==='id'?'Password salah atau email tidak terdaftar.':'Wrong password or unknown email.'); render(); return; }
+  S.loginError=''; boot();
 }
 async function doLogout(silent){ const tk=S.token; S.token=null; S.user=null; S.boot=null; S.form=null; S.pnl=null; S.cash=null; S.list=null; S.home=null; S.ledger=null; S.photo=null; S.photoPath=null; S.pr=null; S.prLines=null; S.prDirty=false; S.gl=null; S.juForm=null; S.st=null; S.stForm=null; sessionStorage.removeItem('bo_token');
   if(tk && !silent){ try{ await call('bo_logout', { p_token:tk }); }catch(e){} }
-  try{ S.names = await call('bo_user_list'); }catch(e){} render(); }
+  try{ await sb.auth.signOut({ scope:'local' }); }catch(e){} render(); }
 async function reboot(){ S.boot = await api('bo_bootstrap'); }
 
 /* ---------- render ---------- */
 function render(){
   const app=document.getElementById('app');
-  if(!S.user){ app.innerHTML=`<div class="login card"><div class="brand" style="margin-bottom:14px"><div class="brand-mark">BO</div><div><h2 style="margin:0">Back Office</h2><span class="muted small">Hash Inn Marina</span></div></div>
-    <label class="f" for="lName">${t('name')}</label><select id="lName">${S.names.map(n=>`<option ${ls('lastName','')===n?'selected':''}>${esc(n)}</option>`).join('')}</select>
-    <label class="f" for="lPin">${t('pin')}</label><input id="lPin" type="password" inputmode="numeric" autocomplete="off" onkeydown="if(event.key==='Enter')login()">
-    ${S.loginError?`<div class="pill red" style="margin-top:10px">${esc(S.loginError)}</div>`:''}
-    <button class="btn primary" style="width:100%;margin-top:14px" onclick="login()">${t('login')}</button>
-    <div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" onclick="toggleLang()">${t('language')}</button><button class="btn sm" onclick="deviceLogout()">${S.lang==='id'?'Ganti akun perangkat':'Switch device account'}</button></div></div>`; return; }
+  if(!S.user){ app.innerHTML=renderLogin(); const f=document.getElementById(S.loginPick?'lPass':'lEmail'); if(f) setTimeout(()=>f.focus(),30); return; }
   const tabs=['home','entry','list','ledger','cash','report','payroll','stock','gl'].concat(S.user.role==='owner'?['settings']:[]);
   app.innerHTML=`<header><div class="brand"><div class="brand-mark">BO</div><div><h1>Back Office</h1><span>Hash Inn Marina</span></div></div>
     <div class="hdr-right"><span class="hide-m">${esc(S.user.name)} · ${S.user.role}</span><button onclick="toggleLang()">${t('language')}</button><button onclick="doLogout()">${t('logout')}</button></div></header>
@@ -424,7 +423,7 @@ function txTable(list, compact){
   if(!list.length) return `<div class="muted">${t('none')}</div>`;
   const cat = id => { const c=S.boot.categories.find(x=>x.id===id); return c?catName(c):''; };
   return `<table class="t"><thead><tr>${compact?'':`<th>${t('date')}</th>`}<th>${t('dept')}</th><th>${t('category')}</th><th>${t('desc')}</th><th>${t('account')}</th><th class="right">${t('amount')}</th><th>${t('by')}</th><th class="noprint"></th></tr></thead><tbody>
-  ${list.map(x=>`<tr class="${x.voided?'voided':''}">${compact?'':`<td style="white-space:nowrap">${x.tx_date}</td>`}<td>${x.direction==='transfer'?'—':t(x.dept)}</td>
+  ${list.map(x=>`<tr class="${x.voided?'voided':''}">${compact?'':`<td style="white-space:nowrap">${x.tx_date}${x.ref_code?`<div class="small muted">${esc(x.ref_code)}</div>`:''}</td>`}<td>${x.direction==='transfer'?'—':t(x.dept)}</td>
     <td>${x.direction==='transfer'?`<span class="pill blue">${t('m_tr')}</span>`:esc(cat(x.category_id))}${x.person?` · <b>${esc(x.person)}</b>`:''}</td>
     <td>${esc([x.supplier, x.description, x.qty?`${Number(x.qty)} ${x.unit||''} × ${num(x.unit_price)}`:'', x.ref_no?'#'+x.ref_no:'', x.due_date?t('due')+' '+x.due_date:''].filter(Boolean).join(' · '))}${x.voided?` <span class="small">[${esc(x.void_reason)} · ${esc(x.voided_by)}]</span>`:''}</td>
     <td>${esc(accName(x.account_id))}${x.to_account_id?' → '+esc(accName(x.to_account_id)):''}</td>
@@ -476,7 +475,7 @@ async function settle(kind, i){
 
 /* ---------- LIST ---------- */
 async function loadList(){ S.list = await api('bo_list_tx', { p_from:S.listFrom, p_to:S.listTo }); }
-function filteredList(){ const q=S.listQ.toLowerCase(); return (S.list||[]).filter(x=>(S.listDept==='all'||x.dept===S.listDept) && (!q || [x.description,x.supplier,x.person,x.ref_no,(S.boot.categories.find(c=>c.id===x.category_id)||{}).name_id].join(' ').toLowerCase().includes(q))); }
+function filteredList(){ const q=S.listQ.toLowerCase(); return (S.list||[]).filter(x=>(S.listDept==='all'||x.dept===S.listDept) && (!q || [x.ref_code,x.description,x.supplier,x.person,x.ref_no,(S.boot.categories.find(c=>c.id===x.category_id)||{}).name_id].join(' ').toLowerCase().includes(q))); }
 function vList(){
   const l=filteredList(), live=l.filter(x=>!x.voided);
   const out=live.filter(x=>x.direction==='out').reduce((a,x)=>a+x.amount,0), inn=live.filter(x=>x.direction==='in').reduce((a,x)=>a+x.amount,0);
@@ -491,8 +490,8 @@ function listBody(){ const l=filteredList(), live=l.filter(x=>!x.voided); const 
   return `<div class="row" style="margin-bottom:8px"><span class="pill red">${t('total_out')}: ${money(out)}</span><span class="pill green">${t('total_in')}: ${money(inn)}</span><span class="muted small">${l.length}</span></div><div class="card scroll">${txTable(l, false)}</div>`; }
 function csvDownload(rows, name){ const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"'; const csv='﻿'+rows.map(r=>r.map(q).join(',')).join('\r\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); }
-function exportList(){ const cat=id=>(S.boot.categories.find(c=>c.id===id)||{}).name_id||''; const rows=[['Tanggal','Arah','Bagian','Kategori','Supplier','Keterangan','Qty','Satuan','Harga satuan','Total','Rekening','Ke rekening','Nama','No nota','Oleh','Batal','Alasan batal']];
-  filteredList().forEach(x=>rows.push([x.tx_date,x.direction,x.dept,cat(x.category_id),x.supplier,x.description,x.qty,x.unit,x.unit_price,x.amount,accName(x.account_id),x.to_account_id?accName(x.to_account_id):'',x.person,x.ref_no,x.created_by,x.voided?'ya':'',x.void_reason||'']));
+function exportList(){ const cat=id=>(S.boot.categories.find(c=>c.id===id)||{}).name_id||''; const rows=[['Ref','Tanggal','Arah','Bagian','Kategori','Supplier','Keterangan','Qty','Satuan','Harga satuan','Total','Rekening','Ke rekening','Nama','No nota','Oleh','Batal','Alasan batal']];
+  filteredList().forEach(x=>rows.push([x.ref_code||'',x.tx_date,x.direction,x.dept,cat(x.category_id),x.supplier,x.description,x.qty,x.unit,x.unit_price,x.amount,accName(x.account_id),x.to_account_id?accName(x.to_account_id):'',x.person,x.ref_no,x.created_by,x.voided?'ya':'',x.void_reason||'']));
   csvDownload(rows, `transaksi-${S.listFrom}_${S.listTo}.csv`); }
 
 /* ---------- CASH ---------- */
@@ -608,7 +607,7 @@ function vSettings(){
   const secs={revenue:t('s_revenue'),cogs:t('s_cogs'),opex:t('s_opex'),payroll:t('s_payroll'),nonop:t('s_nonop'),owner:t('prive'),advance:t('m_kb')};
   return `<h2>${t('settings')}</h2><div class="grid two">
   <div class="card"><div class="spread"><h3 style="margin:0">${t('users')}</h3><button class="btn sm primary" onclick="editUser()">＋ ${t('add_user')}</button></div>
-    <table class="t" style="margin-top:6px"><tbody>${b.users.map(u=>`<tr><td>${esc(u.name)}</td><td><span class="pill ${u.role==='owner'?'blue':'gray'}">${u.role}</span> ${u.active?'':`<span class="pill red">off</span>`}</td><td class="right"><button class="btn sm" onclick="editUser('${u.id}')">${t('edit')}</button></td></tr>`).join('')||`<tr><td class="muted">${t('none')}</td></tr>`}</tbody></table></div>
+    <table class="t" style="margin-top:6px"><tbody>${b.users.map(u=>`<tr><td>${esc(u.name)}<div class="small muted">${esc(u.email||(S.lang==='id'?'belum ada email':'no email linked'))}</div></td><td><span class="pill ${u.role==='owner'?'blue':'gray'}">${u.role}</span> ${u.active?'':`<span class="pill red">off</span>`}</td><td class="right"><button class="btn sm" onclick="editUser('${u.id}')">${t('edit')}</button></td></tr>`).join('')||`<tr><td class="muted">${t('none')}</td></tr>`}</tbody></table></div>
   <div class="card"><h3>${t('general')}</h3><label class="f" for="sStart">${t('start_date')}</label><input id="sStart" type="date" value="${st.start_date}">
     <label class="f" for="sLock">${t('lock_days')}</label><input id="sLock" type="number" value="${st.lock_days}">
     <h3 style="margin-top:14px">${t('mapping')}</h3>${methods.map((m,i)=>`<div class="row" style="margin-bottom:6px"><span style="flex:1">${esc(m)}</span><select id="map_${i}" data-m="${esc(m)}" style="flex:1"><option value="">${esc(accName('unmapped'))}</option>${accs.filter(a=>a.type==='bank').map(a=>`<option value="${a.id}" ${(st.method_map||{})[m]===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>`).join('')||`<div class="muted">${t('none')}</div>`}
@@ -620,10 +619,12 @@ function vSettings(){
   </div>`;
 }
 async function adminSave(kind, p){ try{ await api('bo_admin_save', { p_kind:kind, p }); await reboot(); S.home=null; S.cash=null; render(); toast(t('saved')); }catch(e){ fail(e); } }
-async function editUser(id){ const u=id?S.boot.users.find(x=>x.id===id):null;
-  const r = await ask({ title:u?u.name:t('add_user'), ok:t('save'), fields:(u?[]:[{ id:'name', label:t('name'), value:'' }]).concat([{ id:'pin', label:u?t('new_pin'):t('pin'), type:'password', value:'' }, { id:'role', label:t('role'), type:'select', value:u?u.role:'admin', options:[['admin','admin'],['owner','owner']] }]).concat(u?[{ id:'active', label:t('active'), type:'checkbox', value:u.active }]:[]) });
-  if(!r) return; if(!u && (!r.name || r.pin.length<4)){ toast(t('pin')+' ≥ 4', true); return; }
-  await adminSave('user', u?{ id:u.id, pin:r.pin, role:r.role, active:r.active }:{ name:r.name, pin:r.pin, role:r.role }); }
+async function editUser(id){ const u=id?S.boot.users.find(x=>x.id===id):null, idl=S.lang==='id';
+  const r = await ask({ title:u?u.name:t('add_user'), ok:t('save'),
+    html:`<div class="small muted" style="margin-bottom:6px">${idl?'Orang ini masuk dengan akun staf (email & password yang sama dengan PMS). Kalau belum punya akun, buat dulu di Supabase → Authentication → Users.':'This person signs in with their staff account (same email & password as the PMS). If they have none yet, create it first in Supabase → Authentication → Users.'}</div>`,
+    fields:(u?[]:[{ id:'name', label:t('name'), value:'' }]).concat([{ id:'email', label:'Email', type:'email', value:u?(u.email||''):'' }, { id:'role', label:t('role'), type:'select', value:u?u.role:'admin', options:[['admin','admin'],['owner','owner']] }]).concat(u?[{ id:'active', label:t('active'), type:'checkbox', value:u.active }]:[]) });
+  if(!r) return; if(!u && (!r.name || !r.email)){ toast(idl?'Nama dan email wajib diisi':'Name and email are required', true); return; }
+  await adminSave('user', u?{ id:u.id, email:(r.email&&r.email!==(u.email||''))?r.email:'', role:r.role, active:r.active }:{ name:r.name, email:r.email, role:r.role }); }
 async function editAccount(id){ const a=id?S.boot.accounts.find(x=>x.id===id):{ name:'', opening_balance:0, type:'bank', active:true };
   const r = await ask({ title:id?a.name:t('add_account'), ok:t('save'), fields:[{ id:'name', label:t('name'), value:a.name }, { id:'opening_balance', label:t('opening_bal'), type:'number', value:a.opening_balance }].concat(id?[{ id:'active', label:t('active'), type:'checkbox', value:a.active }]:[{ id:'type', label:'Type', type:'select', value:'bank', options:[['bank','bank'],['cash','cash']] }]) });
   if(!r || !r.name) return; await adminSave('account', { id:id||'', name:r.name, opening_balance:r.opening_balance, type:id?a.type:r.type, active:id?r.active:true }); }
