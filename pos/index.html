@@ -137,7 +137,8 @@ table.t .right{text-align:right}
 const SUPABASE_URL = "https://tfdsunhhtmpjdlikozzf.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_NDXlrG9D4nlbRrjGcDcrGQ_8RSS-b3V";
 const OUTLET_ID = "marina";
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Own sign-in storage, so this app never shares or replaces the hotel PMS sign-in on the same computer.
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: 'marina-pos-auth' } });
 
 /* ============================= I18N ============================= */
 const T = {

@@ -74,7 +74,8 @@ tr.tot td{font-weight:700;border-top:2px solid var(--navy)}tr.big td{font-weight
 <script>
 const SUPABASE_URL = "https://tfdsunhhtmpjdlikozzf.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_NDXlrG9D4nlbRrjGcDcrGQ_8RSS-b3V";
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Own sign-in storage, so this app never shares or replaces the hotel PMS sign-in on the same computer.
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: 'marina-backoffice-auth' } });
 
 const T = {
   home:['Beranda','Home'], entry:['Catat','Record'], list:['Transaksi','Transactions'], cash:['Kas & Bank','Cash & Bank'], report:['Laporan','Report'], settings:['Pengaturan','Settings'],
