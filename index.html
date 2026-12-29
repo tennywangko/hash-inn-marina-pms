@@ -298,7 +298,7 @@ const TRANSLATIONS = {
     na_auditlog_count:'{n} entries in the Audit Log for this date.', na_open_auditlog:'Open Audit Log',
     na_occupancy:'Occupancy', na_revenue:'Revenue', na_go_backup:'Download Backup Now',
     na_subtitle:'A guided close-out checklist for {date} — {done} of {total} complete',
-    na_completed_by:'Completed by {name} at {time}', na_date_label:'Date', na_generate_report:'Generate Night Audit Report',
+    na_completed_by:'Completed by {name} at {time}', na_date_label:'Date', na_alert_due:'Night audit for {date} is not finished yet ({done} of {total} done).', na_alert_missed:'Night audit not completed:', na_alert_open:'Open Night Audit', na_generate_report:'Generate Night Audit Report',
     fld_title:'Title', fld_fullname:'Full Name', fld_guestname_ph:'Guest name', fld_pax:'Pax', fld_guest:'Guest', fld_newguest:'+ New guest',
     fld_phone:'Phone', fld_phone_ph:'08xx-xxxx-xxxx', fld_nationality:'Nationality', fld_island:'Island / Region (optional)', fld_notspecified:'— Not specified —',
     fld_email:'Email (optional)', fld_email_ph:'guest@email.com', fld_address:'Address (optional)', fld_address_ph:'Street, city',
@@ -375,7 +375,7 @@ const TRANSLATIONS = {
     na_auditlog_count:'{n} entri di Log Audit untuk tanggal ini.', na_open_auditlog:'Buka Log Audit',
     na_occupancy:'Okupansi', na_revenue:'Pendapatan', na_go_backup:'Unduh Backup Sekarang',
     na_subtitle:'Checklist penutupan harian untuk {date} — {done} dari {total} selesai',
-    na_completed_by:'Diselesaikan oleh {name} pukul {time}', na_date_label:'Tanggal', na_generate_report:'Buat Laporan Night Audit',
+    na_completed_by:'Diselesaikan oleh {name} pukul {time}', na_date_label:'Tanggal', na_alert_due:'Night audit untuk {date} belum selesai ({done} dari {total} selesai).', na_alert_missed:'Night audit belum diselesaikan:', na_alert_open:'Buka Night Audit', na_generate_report:'Buat Laporan Night Audit',
     fld_title:'Gelar', fld_fullname:'Nama Lengkap', fld_guestname_ph:'Nama tamu', fld_pax:'Jumlah Tamu', fld_guest:'Tamu', fld_newguest:'+ Tamu baru',
     fld_phone:'Telepon', fld_phone_ph:'08xx-xxxx-xxxx', fld_nationality:'Kewarganegaraan', fld_island:'Pulau / Wilayah (opsional)', fld_notspecified:'— Tidak ditentukan —',
     fld_email:'Email (opsional)', fld_email_ph:'guest@email.com', fld_address:'Alamat (opsional)', fld_address_ph:'Jalan, kota',
@@ -895,6 +895,7 @@ async function render(){
       <button class="btn small" style="background:#fff;color:#C24C43;" onclick="retrySave()">Retry Save</button>
     </div>` : ''}
     ${renderNav()}
+    <div id="naAlert" class="no-print">${renderNightAuditAlert()}</div>
     <main>${renderTab()}</main>
     ${UI.modal ? renderModalWrap() : ''}
   `;
@@ -1392,6 +1393,43 @@ function getNightAudit(date){
   if(!na){ na = {date, items:{}, notes:''}; }
   return na;
 }
+/* Reminder shown above every tab for managers and front desk. Only reads data, never saves.
+   Tonight's audit is due from 22:00; it counts as missed from 06:00 the next morning. */
+const NA_ALERT_FROM_HOUR = 22, NA_ALERT_MISSED_HOUR = 6, NA_ALERT_LOOKBACK_DAYS = 7;
+function nightAuditAlertState(){
+  const today = todayStr(), hour = new Date().getHours();
+  const open = date => !getNightAudit(date).completedAt;
+  let due = null;
+  if(hour >= NA_ALERT_FROM_HOUR) due = today;
+  else if(hour < NA_ALERT_MISSED_HOUR) due = addDays(today, -1);
+  const missed = [];
+  for(let i = NA_ALERT_LOOKBACK_DAYS; i >= 1; i--){
+    const date = addDays(today, -i);
+    if(date !== due && open(date)) missed.push(date);
+  }
+  return { due: due && open(due) ? due : null, missed };
+}
+function renderNightAuditAlert(){
+  if(!UI.session || !DB || !(TABS_BY_ROLE[UI.role]||[]).includes('nightaudit')) return '';
+  const { due, missed } = nightAuditAlertState();
+  const bar = (bg, color, html) => `<div role="status" style="background:${bg};color:${color};padding:10px 16px;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${html}</div>`;
+  let out = '';
+  if(due){
+    const done = NIGHT_AUDIT_ITEMS.filter(i=>getNightAudit(due).items[i.key]).length;
+    out += bar('var(--amber-soft)', '#7A5713', `<strong>${tr('na_alert_due').replace('{date}',fmtDate(due)).replace('{done}',done).replace('{total}',NIGHT_AUDIT_ITEMS.length)}</strong><button class="btn small" onclick="openNightAudit('${due}')">${tr('na_alert_open')}</button>`);
+  }
+  if(missed.length){
+    out += bar('var(--red-soft)', 'var(--red)', `<strong>${tr('na_alert_missed')}</strong>${missed.map(d=>`<button class="btn small danger" onclick="openNightAudit('${d}')">${fmtDate(d)}</button>`).join('')}`);
+  }
+  return out;
+}
+function openNightAudit(date){ UI.naDate = date; setTab('nightaudit'); }
+/* Lets the reminder appear on a screen left open, without redrawing forms in use. */
+function updateNightAuditAlert(){
+  const el = document.getElementById('naAlert');
+  if(el) el.innerHTML = renderNightAuditAlert();
+}
+setInterval(updateNightAuditAlert, 60000);
 function naUnresolvedArrivals(date){
   return DB.bookings.filter(b=>b.status==='reserved' && b.checkIn===date).length;
 }
